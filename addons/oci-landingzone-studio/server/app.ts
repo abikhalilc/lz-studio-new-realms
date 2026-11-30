@@ -46,6 +46,21 @@ export async function createAdmin(db: DatabaseSync, username: string, password: 
   } catch (error) { db.exec('ROLLBACK'); throw error; }
 }
 
+export async function resetAdminPassword(db: DatabaseSync, username: string, password: string) {
+  if (!/^[a-zA-Z0-9_.-]{3,64}$/.test(username)) throw new Error('Enter a valid administrator username.');
+  if (password.length < 12 || password.length > 256) throw new Error('Use a password of 12–256 characters.');
+  const salt = randomBytes(16).toString('hex');
+  const derived = await scrypt(password, salt, 64) as Buffer;
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    if (!db.prepare('SELECT username FROM admins WHERE username=?').get(username)) throw new Error('Administrator account not found.');
+    db.prepare('UPDATE admins SET salt=?, password_hash=? WHERE username=?').run(salt, derived.toString('hex'), username);
+    db.prepare('DELETE FROM sessions WHERE username=?').run(username);
+    db.prepare('INSERT INTO audit(at,username,action,realm_id) VALUES (?,?,?,?)').run(new Date().toISOString(), username, 'password-reset', username);
+    db.exec('COMMIT');
+  } catch (error) { db.exec('ROLLBACK'); throw error; }
+}
+
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 
 export function createStudioServer(options: { db: DatabaseSync; secureCookies?: boolean; dist?: string; allowLocalSetup?: boolean }) {
@@ -112,9 +127,16 @@ export function createStudioServer(options: { db: DatabaseSync; secureCookies?: 
           const derived = await scrypt(password.slice(0, 256), String(user?.salt ?? 'invalid-user-salt'), 64) as Buffer;
           const valid = user && password.length <= 256 && timingSafeEqual(derived, Buffer.from(String(user.password_hash), 'hex'));
           if (!valid) throw new HttpError(401, 'Incorrect username or password.');
-          attempts.delete(ip); db.prepare('DELETE FROM sessions WHERE expires<=?').run(now);
           const token = randomBytes(32).toString('hex'); const csrf = randomBytes(32).toString('hex');
-          db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(hash(token), username, csrf, now + SESSION_MS);
+          db.exec('BEGIN IMMEDIATE');
+          try {
+            // A password reset during scrypt must not allow the old password to issue a session.
+            if (db.prepare('SELECT password_hash FROM admins WHERE username=?').get(username)?.password_hash !== user.password_hash) throw new HttpError(401, 'Incorrect username or password.');
+            db.prepare('DELETE FROM sessions WHERE expires<=?').run(now);
+            db.prepare('INSERT INTO sessions VALUES (?,?,?,?)').run(hash(token), username, csrf, now + SESSION_MS);
+            db.exec('COMMIT');
+          } catch (error) { db.exec('ROLLBACK'); throw error; }
+          attempts.delete(ip);
           res.setHeader('Set-Cookie', `${COOKIE}=${token}; HttpOnly; SameSite=Strict; Path=/api/admin; Max-Age=28800${options.secureCookies ? '; Secure' : ''}`);
           send(res, 200, { authenticated: true, username, csrf }); return;
         }

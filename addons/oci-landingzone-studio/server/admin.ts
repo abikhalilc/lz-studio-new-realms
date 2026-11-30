@@ -1,6 +1,6 @@
 import { emitKeypressEvents, createInterface } from 'node:readline';
 import { resolve } from 'node:path';
-import { openDatabase, createAdmin } from './app.ts';
+import { openDatabase, createAdmin, resetAdminPassword } from './app.ts';
 
 async function secret(prompt: string): Promise<string> {
   if (!process.stdin.isTTY) throw new Error('Run administrator setup in an interactive terminal.');
@@ -24,6 +24,6 @@ try {
   const password = await secret('Password (12+ characters; hidden): ');
   if (await secret('Confirm password: ') !== password) throw new Error('Passwords do not match.');
   const db = openDatabase(resolve(process.env.STUDIO_DATA_DIR ?? '.studio-data', 'studio.sqlite'));
-  try { await createAdmin(db, username.trim(), password); } finally { db.close(); }
-  console.info('Administrator created. Open /admin/realms to sign in.');
+  try { await (process.argv.includes('--reset') ? resetAdminPassword : createAdmin)(db, username.trim(), password); } finally { db.close(); }
+  console.info(process.argv.includes('--reset') ? 'Password reset. Existing sessions revoked. Open /admin/realms to sign in.' : 'Administrator created. Open /admin/realms to sign in.');
 } catch (error) { console.error((error as Error).message); process.exitCode = 1; }

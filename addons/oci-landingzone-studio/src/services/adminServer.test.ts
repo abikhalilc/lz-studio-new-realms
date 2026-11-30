@@ -1,6 +1,6 @@
 import { afterAll, beforeAll, expect, it } from 'vitest';
 import { randomBytes } from 'node:crypto';
-import { openDatabase, createAdmin, createStudioServer } from '../../server/app';
+import { openDatabase, createAdmin, createStudioServer, resetAdminPassword } from '../../server/app';
 import defaults from '../../../../gen/realm-defaults.json';
 import type { AddressInfo } from 'node:net';
 import { mkdtempSync, writeFileSync, rmSync, statSync } from 'node:fs';
@@ -101,4 +101,30 @@ it('allows explicitly enabled local setup once and rejects forwarded or cross-or
 
 it('keeps browser setup disabled by default', async () => {
   expect((await api('/api/admin/setup', 'POST', { username: 'another-admin', password })).status).toBe(403);
+});
+
+it('resets only an existing account, revokes its sessions and preserves realms and other administrators', async () => {
+  const resetDb = openDatabase(':memory:');
+  await createAdmin(resetDb, 'reset-admin', password);
+  await createAdmin(resetDb, 'other-admin', password);
+  const resetServer = createStudioServer({ db: resetDb });
+  try {
+    await new Promise<void>(r => resetServer.listen(0, '127.0.0.1', r));
+    const url = `http://127.0.0.1:${(resetServer.address() as AddressInfo).port}`;
+    const login = (username: string, value: string) => fetch(url + '/api/admin/login', { method: 'POST', headers: { Origin: url, 'Content-Type': 'application/json' }, body: JSON.stringify({ username, password: value }) });
+    const old = await login('reset-admin', password); const oldCookie = old.headers.get('set-cookie')!.split(';')[0];
+    const other = await login('other-admin', password); const otherCookie = other.headers.get('set-cookie')!.split(';')[0];
+    const catalog = resetDb.prepare('SELECT * FROM realms').all();
+    await expect(resetAdminPassword(resetDb, 'missing-admin', password)).rejects.toThrow('not found');
+    await expect(resetAdminPassword(resetDb, 'reset-admin', 'short')).rejects.toThrow('12');
+    const replacement = randomBytes(24).toString('hex');
+    await resetAdminPassword(resetDb, 'reset-admin', replacement);
+    expect((await fetch(url + '/api/admin/audit', { headers: { Cookie: oldCookie } })).status).toBe(401);
+    expect((await fetch(url + '/api/admin/audit', { headers: { Cookie: otherCookie } })).status).toBe(200);
+    expect((await login('reset-admin', password)).status).toBe(401);
+    expect((await login('reset-admin', replacement)).status).toBe(200);
+    expect(resetDb.prepare('SELECT * FROM realms').all()).toEqual(catalog);
+    expect(resetDb.prepare('SELECT username FROM admins').all()).toHaveLength(2);
+    expect(resetDb.prepare('SELECT password_hash FROM admins WHERE username=?').get('reset-admin')?.password_hash).not.toBe(replacement);
+  } finally { await new Promise<void>(r => resetServer.close(() => r())); resetDb.close(); }
 });

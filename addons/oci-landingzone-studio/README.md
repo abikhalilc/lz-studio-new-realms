@@ -335,3 +335,9 @@ not modified.
 
 References: [Cloud Shell usage](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/devcloudshellgettingstarted.htm),
 [listing Security Zone policies](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/cloud-guard/security-policy-collection/list-security-policies.html).
+
+To reset an existing administrator password locally, run `npm run admin:reset`
+from the Studio server directory, using the same `STUDIO_DATA_DIR` as the server.
+Enter the username and a new password twice; password input is hidden. The reset
+revokes all sessions for that administrator and preserves realms and other accounts.
+There is no unauthenticated web password-reset endpoint.

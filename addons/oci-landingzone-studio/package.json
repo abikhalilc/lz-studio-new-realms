@@ -36,6 +36,7 @@
     "scripts": {
         "server"                     : "node --experimental-strip-types server/index.ts",
         "admin:create"               : "node --experimental-strip-types server/admin.ts",
+        "admin:reset"                : "node --experimental-strip-types server/admin.ts --reset",
         "dev"                        : "vite",
         "build"                      : "tsc --noEmit -p tsconfig.json && vite build",
         "build:pages"                : "npm run ensure:wasm && tsc --noEmit -p tsconfig.json && vite build --mode github-pages",
