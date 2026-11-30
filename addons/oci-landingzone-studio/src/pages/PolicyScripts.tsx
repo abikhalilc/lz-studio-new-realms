@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { buildPolicyScript, policyScriptFilename, type PolicyGroup } from '../services/policyScripts';
 
-export default function PolicyScripts({ realm, region }: { realm: string; region: string }) {
+export default function PolicyScripts() {
   const [error, setError] = useState('');
   function download(group: PolicyGroup) {
     setError('');
     try {
-      const url = URL.createObjectURL(new Blob([buildPolicyScript(group, realm, region)], { type: 'text/plain;charset=utf-8' }));
+      const url = URL.createObjectURL(new Blob([buildPolicyScript(group)], { type: 'text/plain;charset=utf-8' }));
       const anchor = document.createElement('a'); anchor.href = url; anchor.download = policyScriptFilename(group);
       document.body.appendChild(anchor); anchor.click(); anchor.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
     } catch (e) { setError((e as Error).message); }
@@ -18,7 +18,7 @@ export default function PolicyScripts({ realm, region }: { realm: string; region
     <div className="realm-actions"><button type="button" onClick={() => download('shared_network')}>Download shared network policy script</button><button type="button" onClick={() => download('environment')}>Download environment policy script</button></div>
     <p>Run these commands in Cloud Shell:</p>
     <pre><code>python3 shared-network-security-zone-policies.py{'\n'}python3 environment-security-zone-policies.py</code></pre>
-    <p>The scripts target {realm || 'the selected realm'}{region ? ` in ${region}` : ''}. They read the tenancy from Cloud Shell’s CLI configuration. If needed, append <code>--tenancy-ocid YOUR_TENANCY_OCID --region YOUR_REGION</code>.</p>
+    <p>These scripts work across realms and regions. They use the active Cloud Shell tenancy and region and derive the realm from its tenancy OCID. No Studio realm or region is embedded in the download.</p>
     <p>Copy only the OCID lines into the corresponding field below—one OCID per line, without quotes, commas or brackets. The scripts stop without printing OCIDs if any required policy is missing or ambiguous. Review both selections before saving the realm.</p>
   </section>;
 }

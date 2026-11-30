@@ -121,7 +121,7 @@ export default function RealmAdmin() {
           <label>Region {i + 1} key<input required maxLength={3} value={region.shortName} placeholder="abc" onChange={e => change('regions', editing.regions.map((r, n) => n === i ? { ...r, shortName: e.target.value } : r))} /></label>
           <button type="button" disabled={editing.regions.length === 1} aria-label={`Remove region ${i + 1}`} onClick={() => change('regions', editing.regions.filter((_, n) => n !== i))}>Remove</button>
         </div>)}<button type="button" onClick={() => change('regions', [...editing.regions, { id: '', shortName: '' }])}>Add region</button>
-        <PolicyScripts realm={editing.id} region={editing.regions[0]?.id ?? ''} />
+        <PolicyScripts />
         <details open={creating}><summary>Generator settings</summary><p>Obtain service principals and policy OCIDs from the realm operator. Leave the reporting tenancy blank when unverified; cross-tenancy report access will be omitted.</p>
           <div className="realm-form-grid"><label>File Storage service principal<input required value={editing.fileStorageService} onChange={e => change('fileStorageService', e.target.value)} /></label>
           <label>Object Storage service prefix<input required value={editing.objectStorageServicePrefix} onChange={e => change('objectStorageServicePrefix', e.target.value)} /></label></div>

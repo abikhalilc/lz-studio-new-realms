@@ -296,8 +296,9 @@ python3 environment-security-zone-policies.py
 
 Cloud Shell supplies a pre-authenticated OCI CLI and Python 3. The scripts preserve
 its authentication and selected CLI profile. They read the tenancy OCID from
-`OCI_CLI_TENANCY` or the active section of `OCI_CLI_CONFIG_FILE`; the target realm
-and first region are embedded from the Studio form at download time. Optional
+`OCI_CLI_TENANCY` or the active section of `OCI_CLI_CONFIG_FILE`; the active region is read from `OCI_CLI_REGION` or that same profile. The realm
+is derived from the tenancy OCID. Both downloads are generic across realms and
+regions; no Studio realm or region is embedded. Optional
 `--tenancy-ocid`, `--region`, and `--profile` arguments override these defaults:
 
 ```bash

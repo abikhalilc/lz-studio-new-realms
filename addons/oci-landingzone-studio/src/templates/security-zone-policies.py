@@ -13,14 +13,12 @@ import subprocess
 import sys
 
 EXPECTED_NAMES = __POLICY_NAMES__
-EXPECTED_REALM = __REALM__
-DEFAULT_REGION = __REGION__
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--tenancy-ocid', help='Tenancy OCID; otherwise use the current Cloud Shell CLI configuration')
-    parser.add_argument('--region', help='Override the region selected in Studio')
+    parser.add_argument('--region', help='Optional override of the active Cloud Shell region')
     parser.add_argument('--profile', help='Optional OCI CLI profile; Cloud Shell authentication is preserved')
     args = parser.parse_args()
     profile = args.profile or os.environ.get('OCI_CLI_PROFILE', 'DEFAULT')
@@ -31,15 +29,13 @@ def main():
     except (OSError, configparser.Error):
         configured = {}
     tenancy = args.tenancy_ocid or os.environ.get('OCI_CLI_TENANCY') or configured.get('tenancy', '')
-    region = args.region or DEFAULT_REGION or os.environ.get('OCI_CLI_REGION') or configured.get('region', '')
+    region = args.region or os.environ.get('OCI_CLI_REGION') or configured.get('region', '')
     realm_match = re.fullmatch(r'ocid1\.tenancy\.(oc[1-9][0-9]*)\.\.[a-z0-9]+', tenancy)
     if not realm_match:
         raise ValueError('Could not determine the tenancy. Run again with --tenancy-ocid YOUR_TENANCY_OCID.')
     realm = realm_match.group(1)
-    if realm != EXPECTED_REALM:
-        raise ValueError('This script is for ' + EXPECTED_REALM + ', but the tenancy belongs to ' + realm + '. Download it from the correct Studio realm.')
     if not re.fullmatch(r'[a-z][a-z0-9-]+-\d+', region):
-        raise ValueError('Specify the target region with --region REGION.')
+        raise ValueError('Could not determine the region. Check the active Cloud Shell CLI profile or supply --region REGION.')
     command = ['oci', 'cloud-guard', 'security-policy-collection', 'list-security-policies',
                '--compartment-id', tenancy, '--region', region, '--all', '--output', 'json']
     if args.profile:
