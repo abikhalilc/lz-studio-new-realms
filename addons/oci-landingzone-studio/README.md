@@ -154,8 +154,8 @@ from Git, and contains realms, salted scrypt password hashes, expiring hashed
 sessions, and the realm change audit trail. Back up this directory with your
 normal server backups (stop the server before a filesystem copy). Session cookies
 are HttpOnly and SameSite Strict; writes require same-origin and CSRF checks.
-Sign-in attempts are rate limited. Optional UI-created OCI signing keys are
-encrypted in the server credential store as described below.
+Sign-in attempts are rate limited. Studio does not accept OCI credentials or
+connect to a tenancy; policy retrieval uses downloadable Cloud Shell scripts.
 
 Realm IDs are immutable. Disabled/deleted realms disappear from new-design
 choices and block new exports for saved designs using them; designs are not
@@ -219,9 +219,9 @@ For deployment details, use the [Terraform deployment guide](../../commons/conte
 
 Landing zone design and generation run in the browser. Designs and the latest
 generated ZIP snapshot remain in the active browser profile using local storage.
-The optional shared administration server stores realm metadata, connections and
-explicitly uploaded OCI credentials, and queries OCI to discover Security Zone
-policies. It does not apply landing zone resources.
+The optional shared administration server stores realm metadata and administrator
+accounts. Policy retrieval runs separately in the customer tenancy Cloud Shell;
+only the resulting policy OCIDs are pasted into Studio.
 
 Use a browser profile controlled by the intended operator. Connectivity keys entered in masked inputs remain in memory for the current session; saved designs retain the authentication mode and require key re-entry after reload. Secret-bearing generated outputs are not cached in browser storage. Explicit downloads contain the keys in `config.jsonnet` and generated network files. Keep those files, Terraform state and raw outputs private. Studio does not automatically copy keys into the landing zone Vault.
 
@@ -279,85 +279,59 @@ This optional setup accepts only direct local requests, rejects forwarded reques
 closes permanently once the first account exists. Remote deployments should use
 `npm run admin:create` on the server. No default username or password exists.
 
-### Import Security Zone policies
+### Retrieve Security Zone policy OCIDs in Cloud Shell
 
-In the realm editor, select **Import policies from realm**. Open **Manage realm
-connections** to add, edit, test or delete connections. Choose a server credential
-profile; its tenancy and region are filled in for review. Save the connection,
-then choose it from **Realm connection** and retrieve policies. Review the policy names, descriptions, actual
-OCIDs and draft additions/removals, then acknowledge the review and select
-**Use reviewed policies in draft**. **Save changes** (or **Create realm**) is the
-only operation that persists them. Cancel leaves the shared catalog unchanged.
-Missing or duplicate matches block importing; additional available policies are
-shown separately and are not automatically enabled.
+In the realm editor, use the two download buttons:
 
-Install the OCI CLI on the server. In **Manage realm connections**, add or edit a
-connection and select **Add OCI credential profile** to upload an existing PEM
-API signing key. Supply a unique profile name, tenancy OCID, user OCID, region
-and fingerprint. For an encrypted PEM, also supply its passphrase. Review the
-server-storage acknowledgement before saving. The matching public key must
-already be registered on the OCI user, with permission to list Security Zone
-policies. See [OCI signing key requirements](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/apisigningkey.htm).
+- **Download shared network policy script**: the four framework policies for the shared network recipe.
+- **Download environment policy script**: the 26 framework policies for environment recipes, including the four shared policies.
 
-Studio validates RSA keys of at least 2048 bits and checks the fingerprint against
-the public key derived from the uploaded private key. Private key and passphrase
-fields are cleared after every submission and on cancel; they are not saved in
-browser storage or returned by the API. Saving validates the key locally; use
-**Test connection** after saving the connection to verify OCI access.
+The downloaded scripts are standalone Python 3 files. Upload both using the target
+tenancy Cloud Shell file-transfer menu and run:
 
-Managed keys are AES-256-GCM encrypted in SQLite. The separate encryption key is
-created automatically at `<STUDIO_DATA_DIR>/credentials/encryption.key` with mode
-0600 inside a mode-0700 directory. Back up that encryption key together with the
-database using your private server backup process; losing it makes the stored
-keys unusable. Anyone who can read both can decrypt them, so protect the server
-and backups. Studio never overwrites `~/.oci/config` or existing server profiles.
-
-For CLI execution only, a managed key and config are materialized into a private
-mode-0700 temporary directory, with mode-0600 files. They are removed on success
-or failure, including timeouts; interrupted-job files are removed at server startup.
-Use one Studio server per data directory. Key uploads require an administrator
-session, CSRF verification, and HTTPS or a direct local loopback connection.
-Only profile metadata is included in the activity log.
-
-Existing server OCI CLI profiles remain supported. Connection settings are
-stored in the private Studio database and take effect immediately without restarting.
-Changes require an administrator session and CSRF verification, are recorded in
-the activity log, and use revisions to prevent overwriting concurrent changes.
-Deleting a connection retains the server credential profile and saved realm policies.
-
-The UI lists profiles from the server OCI config (`OCI_CLI_CONFIG_FILE` or
-`~/.oci/config`), exposing only profile names, tenancy OCIDs and regions. It does
-not expose private key material. UI-created profiles are listed alongside these
-server profiles. Uploading a profile stores an existing signing key; it does not
-create an OCI user, register a public key, or grant new OCI IAM permissions.
-
-For optional initial provisioning only, create an ignored
-`.studio-data/policy-sources.json` file, for example:
-
-```json
-[
-  {
-    "id": "alloy",
-    "label": "Alloy policy inventory",
-    "realm": "oc41",
-    "region": "me-dubai-3",
-    "profile": "YOUR_SERVER_OCI_PROFILE",
-    "tenancyOcid": "ocid1.tenancy.oc41..REPLACE_WITH_REAL_TENANCY_ID"
-  }
-]
+```bash
+python3 shared-network-security-zone-policies.py
+python3 environment-security-zone-policies.py
 ```
 
-Use real tenancy identifiers; the example is a placeholder. This file seeds the
-connection database once on first startup; subsequent changes are made through
-the UI. Deleting a seeded connection does not recreate it on restart. `STUDIO_POLICY_SOURCES` overrides the configuration file path;
-`STUDIO_OCI_CLI` overrides the CLI executable path. For isolated realms, configure
-OCI region metadata on the server; an optional server-owned `endpoint` field can
-specify the HTTPS Cloud Guard endpoint. Administrators can manage connections using registered server profiles. Endpoint
-overrides remain server-managed: the UI cannot add or replace endpoints, or
-change the realm, region or profile of a connection with an endpoint override.
+Cloud Shell supplies a pre-authenticated OCI CLI and Python 3. The scripts preserve
+its authentication and selected CLI profile. They read the tenancy OCID from
+`OCI_CLI_TENANCY` or the active section of `OCI_CLI_CONFIG_FILE`; the target realm
+and first region are embedded from the Studio form at download time. Optional
+`--tenancy-ocid`, `--region`, and `--profile` arguments override these defaults:
 
-The importer executes only the read-only policy-list command with `--all`, a
-45-second timeout and bounded output. Mapping uses exact Oracle-managed active
-policy names verified against the existing OC41 framework selections. The mapping
-lives in `server/security-policy-mapping.json`; discovery never constructs OCIDs
-or silently adds new policies. Keep the mapping under review as OCI evolves.
+```bash
+python3 shared-network-security-zone-policies.py --tenancy-ocid YOUR_TENANCY_OCID --region YOUR_REGION
+python3 environment-security-zone-policies.py --tenancy-ocid YOUR_TENANCY_OCID --region YOUR_REGION
+```
+
+The only OCI operation is `cloud-guard security-policy-collection list-security-policies`
+with `--all`. Your Cloud Shell identity needs permission to list Security Zone
+policies. No landing zone needs to be deployed. The scripts do not create or
+modify any OCI resource and do not send results or credentials to Studio.
+
+Each successful script prints only actual OCIDs to stdout, one per line, without
+quotes, commas, brackets or labels. Copy those lines into the corresponding
+**Shared network Security Zone policy OCIDs** or **Environment Security Zone policy
+OCIDs** field, review, and save the realm. Success and error messages go to stderr.
+You can also redirect stdout to a text file for inspection:
+
+```bash
+python3 shared-network-security-zone-policies.py > shared-network-policy-ocids.txt
+python3 environment-security-zone-policies.py > environment-policy-ocids.txt
+```
+
+Matching uses exact active Oracle-managed policy names from
+`shared/security-policy-mapping.json`. Missing or ambiguous matches, invalid
+OCIDs, realm mismatches and OCI errors return a nonzero exit code with no partial
+OCID output. Additional policies are not automatically selected. Scripts do not
+construct OCIDs by replacing realm strings. Keep the policy-name mapping under
+review as OCI evolves.
+
+The connection manager, credential uploads and server-side OCI discovery API have
+been removed. Existing private server data from older versions is left untouched
+and is no longer accessed by this feature. Existing server OCI configuration is
+not modified.
+
+References: [Cloud Shell usage](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/devcloudshellgettingstarted.htm),
+[listing Security Zone policies](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/cloud-guard/security-policy-collection/list-security-policies.html).

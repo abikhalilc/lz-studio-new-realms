@@ -31,6 +31,9 @@ it('protects shared CRUD with login, CSRF, validation, revisions, audit and sess
   const login = await api('/api/admin/login', 'POST', { username: 'test-admin', password });
   expect(login.status).toBe(200); expect(login.cookie).toContain('HttpOnly'); expect(login.cookie).toContain('SameSite=Strict');
   cookie = login.cookie!.split(';')[0]; csrf = login.data.csrf;
+  for (const path of ['credentials', 'connections', 'policies/discover']) expect((await api('/api/admin/' + path, 'POST', {})).status).toBe(404);
+  expect((await api('/api/admin/policy-sources')).status).toBe(404);
+  expect((await api('/api/admin/connections')).status).toBe(404);
   expect((await api('/api/admin/realms', 'POST', {}, { 'X-CSRF-Token': 'wrong' })).status).toBe(403);
   const realm = { ...structuredClone(defaults[2]), id: 'oc88', label: 'Shared test realm', apiDomain: 'example.test', consoleUrl: 'https://console.example.test', regions: [{ id: 'me-example-1', shortName: 'tst' }],
     securityZonePolicies: Object.fromEntries(Object.entries(defaults[2].securityZonePolicies).map(([k, v]) => [k, v.map(p => p.replace('.oc41.', '.oc88.'))])) };
