@@ -1,9 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { CredentialProfile, PolicyConnection, PolicyPreview } from '../../shared/policyImport';
 
+import CreateCredential from './CreateCredential';
+
 export default function RealmConnections({ realm, request, onChange }: {
   realm: string; request: (path: string, method?: string, data?: unknown) => Promise<unknown>; onChange: () => void;
 }) {
+  const [addingCredential, setAddingCredential] = useState(false);
   const [connections, setConnections] = useState<(PolicyConnection & { managedEndpoint?: boolean })[]>([]);
   const [profiles, setProfiles] = useState<CredentialProfile[]>([]);
   const [editing, setEditing] = useState<PolicyConnection | null>(null); const [creating, setCreating] = useState(false);
@@ -25,7 +28,7 @@ export default function RealmConnections({ realm, request, onChange }: {
   }
   const change = (key: keyof PolicyConnection, value: string) => setEditing(v => v ? { ...v, [key]: value } : v);
   return <section aria-label="Manage realm connections" onKeyDown={e => { if (editing && e.key === 'Enter' && e.target instanceof HTMLInputElement) e.preventDefault(); }}>
-    <h3>Realm connections</h3><p>Connections are shared and saved separately from realm drafts. Choose an existing credential profile on the Studio server. Private keys are never entered here.</p>
+    <h3>Realm connections</h3><p>Connections are shared and saved separately from realm drafts. Choose a credential profile or add a new one below. Credentials are stored on the Studio server.</p>
     {error && <p className="realm-error" role="alert">{error}</p>}{notice && <p className="realm-success" role="status">{notice}</p>}
     {connections.map(c => <div className="realm-panel" key={c.id}>
       <strong>{c.label}</strong><p>{c.region} · server profile {c.profile}</p>
@@ -47,8 +50,13 @@ export default function RealmConnections({ realm, request, onChange }: {
         <label>Connection region<input value={editing.region} onChange={e => change('region', e.target.value)} /></label>
         <label>Connection tenancy OCID<input value={editing.tenancyOcid} onChange={e => change('tenancyOcid', e.target.value)} /></label>
       </div>
-      {!profiles.length && <p>No credential profiles were found. The server operator must provision an OCI CLI profile before a connection can use it.</p>}
-      <div className="realm-actions"><button type="button" className="primary" disabled={!editing.profile} onClick={() => { void act(async () => { await request(creating ? 'connections' : 'connections/' + editing.id, creating ? 'POST' : 'PUT', editing); await load(); setEditing(null); onChange(); setNotice('Connection saved. You can now test it or retrieve policies.'); }); }}>Save connection</button><button type="button" onClick={() => setEditing(null)}>Cancel connection edit</button></div>
+      {!profiles.length && <p>No credential profiles were found. Add a credential profile below to create this connection.</p>}
+      {!addingCredential && <button type="button" onClick={() => setAddingCredential(true)}>Add OCI credential profile</button>}
+      {addingCredential && <CreateCredential realm={realm} request={request} onCancel={() => setAddingCredential(false)} onCreated={profile => {
+        setProfiles(values => [...values, profile]); setEditing(v => v ? { ...v, profile: profile.name, tenancyOcid: profile.tenancyOcid, region: profile.region } : v);
+        setAddingCredential(false); setNotice('Credential profile created. Save the connection, then test it to verify OCI access.');
+      }} />}
+      <div className="realm-actions"><button type="button" className="primary" disabled={!editing.profile || addingCredential} onClick={() => { void act(async () => { await request(creating ? 'connections' : 'connections/' + editing.id, creating ? 'POST' : 'PUT', editing); await load(); setEditing(null); onChange(); setNotice('Connection saved. You can now test it or retrieve policies.'); }); }}>Save connection</button><button type="button" onClick={() => { setEditing(null); setAddingCredential(false); }}>Cancel connection edit</button></div>
       </fieldset>
     </div>}
   </section>;

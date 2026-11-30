@@ -5,6 +5,7 @@ import { promisify } from 'node:util';
 import { readFileSync, existsSync, mkdirSync, chmodSync } from 'node:fs';
 import { dirname, resolve, extname } from 'node:path';
 import { validateRealm, type RealmProfile } from '../shared/realm.ts';
+import type { CredentialStore } from './credentials.ts';
 import type { ConnectionStore } from './policyConnections.ts';
 import type { PolicyImporter } from './policyImport.ts';
 
@@ -50,7 +51,7 @@ export async function createAdmin(db: DatabaseSync, username: string, password: 
 
 class HttpError extends Error { status: number; constructor(status: number, message: string) { super(message); this.status = status; } }
 
-export function createStudioServer(options: { db: DatabaseSync; secureCookies?: boolean; dist?: string; allowLocalSetup?: boolean; policyImporter?: PolicyImporter; connections?: ConnectionStore }) {
+export function createStudioServer(options: { db: DatabaseSync; secureCookies?: boolean; dist?: string; allowLocalSetup?: boolean; policyImporter?: PolicyImporter; connections?: ConnectionStore; credentials?: CredentialStore }) {
   const { db } = options;
   const localSetupAllowed = (req: IncomingMessage) => {
     const host = new URL('http://' + req.headers.host).hostname;
@@ -123,6 +124,16 @@ export function createStudioServer(options: { db: DatabaseSync; secureCookies?: 
         const user = session(req);
         if (!user) throw new HttpError(401, 'Sign in as an administrator.');
         if (method !== 'GET' && req.headers['x-csrf-token'] !== user.csrf) throw new HttpError(403, 'Session verification failed. Reload and sign in again.');
+        if (path === '/api/admin/credentials' && method === 'POST') {
+          const origin = new URL(String(req.headers.origin));
+          const local = ['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) && ['127.0.0.1', '::1', '::ffff:127.0.0.1'].includes(req.socket.remoteAddress ?? '') && !Object.keys(req.headers).some(k => k === 'forwarded' || k.startsWith('x-forwarded-'));
+          if (origin.protocol !== 'https:' && !local) throw new HttpError(403, 'Credential uploads require HTTPS or a direct loopback connection.');
+          if (!options.credentials) throw new HttpError(503, 'Credential management is unavailable on this server.');
+          const input = await body(req);
+          try { send(res, 201, { profile: options.credentials.create(input, String(user.username)) }); }
+          catch (error) { throw new HttpError(400, (error as Error).message); }
+          return;
+        }
         if (path === '/api/admin/connections' || path.startsWith('/api/admin/connections/')) {
           if (!options.connections) throw new HttpError(503, 'Connection management is unavailable on this server.');
           if (path === '/api/admin/connections' && method === 'GET') {

@@ -1,3 +1,4 @@
+import type { PreparedCredential } from './credentials.ts';
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { readFileSync, existsSync } from 'node:fs';
@@ -36,7 +37,7 @@ export function mapPolicies(value: unknown, source: PolicySource): PolicyPreview
   const matches = mapping.map(rule => ({ ...rule, candidates: policies.filter(p => p.name === rule.name).map(({ id, description }) => ({ id, description })) }));
   return { source, matches, unused: policies.filter(p => !mapping.some(m => m.name === p.name)), complete: matches.every(m => m.candidates.length === 1) };
 }
-export function createPolicyImporter(sources: Source[] | (() => Source[]), cli = process.env.STUDIO_OCI_CLI ?? 'oci') {
+export function createPolicyImporter(sources: Source[] | (() => Source[]), cli = process.env.STUDIO_OCI_CLI ?? 'oci', prepare?: (name: string) => PreparedCredential | undefined) {
   let running = false;
   return {
     get sources() { return (typeof sources === 'function' ? sources() : sources).map(publicSource); },
@@ -45,15 +46,20 @@ export function createPolicyImporter(sources: Source[] | (() => Source[]), cli =
       if (!source) throw new Error('Select a configured policy source for this realm.');
       if (running) throw new Error('Another policy import is running. Try again shortly.');
       running = true;
+      let credential: PreparedCredential | undefined;
       try {
+        credential = prepare?.(source.profile);
         const args = ['cloud-guard', 'security-policy-collection', 'list-security-policies', '--profile', source.profile, '--region', source.region, '--compartment-id', source.tenancyOcid, '--all', '--output', 'json'];
         if (source.endpoint) args.push('--endpoint', source.endpoint);
+        if (credential) args.push(...credential.args);
+        const env = { ...process.env };
+        if (credential) for (const key of ['USER', 'TENANCY', 'FINGERPRINT', 'KEY_FILE', 'KEY_CONTENT', 'PASS_PHRASE', 'SECURITY_TOKEN_FILE', 'AUTH', 'PROFILE', 'CONFIG_FILE', 'REGION', 'ENDPOINT']) delete env['OCI_CLI_' + key];
         let stdout: string;
-        try { ({ stdout } = await execute(cli, args, { timeout: 45_000, maxBuffer: 4_000_000, env: { ...process.env, OCI_CLI_SUPPRESS_FILE_PERMISSIONS_WARNING: 'False' } })); }
+        try { ({ stdout } = await execute(cli, args, { timeout: 45_000, maxBuffer: 4_000_000, env })); }
         catch { throw new Error('Could not retrieve policies. Check the server OCI CLI, credential profile, endpoint, permissions and connectivity.'); }
         try { return mapPolicies(JSON.parse(stdout), publicSource(source)); }
         catch { throw new Error('OCI returned an invalid policy inventory. No policies were imported.'); }
-      } finally { running = false; }
+      } finally { try { credential?.dispose(); } finally { running = false; } }
     },
   };
 }

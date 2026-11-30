@@ -154,7 +154,8 @@ from Git, and contains realms, salted scrypt password hashes, expiring hashed
 sessions, and the realm change audit trail. Back up this directory with your
 normal server backups (stop the server before a filesystem copy). Session cookies
 are HttpOnly and SameSite Strict; writes require same-origin and CSRF checks.
-Sign-in attempts are rate limited. No OCI credentials are stored by this feature.
+Sign-in attempts are rate limited. Optional UI-created OCI signing keys are
+encrypted in the server credential store as described below.
 
 Realm IDs are immutable. Disabled/deleted realms disappear from new-design
 choices and block new exports for saved designs using them; designs are not
@@ -216,7 +217,11 @@ For deployment details, use the [Terraform deployment guide](../../commons/conte
 
 ## 5. Security and data handling
 
-Studio runs entirely in the browser. It does not request OCI credentials, deploy to OCI, or send Landing Zone models or generated files to a service. Designs and the latest generated ZIP snapshot are retained only in the active browser profile using local storage.
+Landing zone design and generation run in the browser. Designs and the latest
+generated ZIP snapshot remain in the active browser profile using local storage.
+The optional shared administration server stores realm metadata, connections and
+explicitly uploaded OCI credentials, and queries OCI to discover Security Zone
+policies. It does not apply landing zone resources.
 
 Use a browser profile controlled by the intended operator. Connectivity keys entered in masked inputs remain in memory for the current session; saved designs retain the authentication mode and require key re-entry after reload. Secret-bearing generated outputs are not cached in browser storage. Explicit downloads contain the keys in `config.jsonnet` and generated network files. Keep those files, Terraform state and raw outputs private. Studio does not automatically copy keys into the landing zone Vault.
 
@@ -286,9 +291,35 @@ only operation that persists them. Cancel leaves the shared catalog unchanged.
 Missing or duplicate matches block importing; additional available policies are
 shown separately and are not automatically enabled.
 
-Install the OCI CLI on the server and configure a credential profile with access
-to list Security Zone policies in the intended tenancy. Keys remain in the server's
-OCI configuration, never in the browser or realm catalog. Connection settings are
+Install the OCI CLI on the server. In **Manage realm connections**, add or edit a
+connection and select **Add OCI credential profile** to upload an existing PEM
+API signing key. Supply a unique profile name, tenancy OCID, user OCID, region
+and fingerprint. For an encrypted PEM, also supply its passphrase. Review the
+server-storage acknowledgement before saving. The matching public key must
+already be registered on the OCI user, with permission to list Security Zone
+policies. See [OCI signing key requirements](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/apisigningkey.htm).
+
+Studio validates RSA keys of at least 2048 bits and checks the fingerprint against
+the public key derived from the uploaded private key. Private key and passphrase
+fields are cleared after every submission and on cancel; they are not saved in
+browser storage or returned by the API. Saving validates the key locally; use
+**Test connection** after saving the connection to verify OCI access.
+
+Managed keys are AES-256-GCM encrypted in SQLite. The separate encryption key is
+created automatically at `<STUDIO_DATA_DIR>/credentials/encryption.key` with mode
+0600 inside a mode-0700 directory. Back up that encryption key together with the
+database using your private server backup process; losing it makes the stored
+keys unusable. Anyone who can read both can decrypt them, so protect the server
+and backups. Studio never overwrites `~/.oci/config` or existing server profiles.
+
+For CLI execution only, a managed key and config are materialized into a private
+mode-0700 temporary directory, with mode-0600 files. They are removed on success
+or failure, including timeouts; interrupted-job files are removed at server startup.
+Use one Studio server per data directory. Key uploads require an administrator
+session, CSRF verification, and HTTPS or a direct local loopback connection.
+Only profile metadata is included in the activity log.
+
+Existing server OCI CLI profiles remain supported. Connection settings are
 stored in the private Studio database and take effect immediately without restarting.
 Changes require an administrator session and CSRF verification, are recorded in
 the activity log, and use revisions to prevent overwriting concurrent changes.
@@ -296,7 +327,9 @@ Deleting a connection retains the server credential profile and saved realm poli
 
 The UI lists profiles from the server OCI config (`OCI_CLI_CONFIG_FILE` or
 `~/.oci/config`), exposing only profile names, tenancy OCIDs and regions. It does
-not upload or create keys. Provision additional credentials on the server first.
+not expose private key material. UI-created profiles are listed alongside these
+server profiles. Uploading a profile stores an existing signing key; it does not
+create an OCI user, register a public key, or grant new OCI IAM permissions.
 
 For optional initial provisioning only, create an ignored
 `.studio-data/policy-sources.json` file, for example:
