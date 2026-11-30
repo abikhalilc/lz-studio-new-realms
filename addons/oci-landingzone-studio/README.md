@@ -221,7 +221,7 @@ Landing zone design and generation run in the browser. Designs and the latest
 generated ZIP snapshot remain in the active browser profile using local storage.
 The optional shared administration server stores realm metadata and administrator
 accounts. Policy retrieval runs separately in the customer tenancy Cloud Shell;
-only the resulting policy OCIDs are pasted into Studio.
+only the reviewed discovery report is imported into Studio.
 
 Use a browser profile controlled by the intended operator. Connectivity keys entered in masked inputs remain in memory for the current session; saved designs retain the authentication mode and require key re-entry after reload. Secret-bearing generated outputs are not cached in browser storage. Explicit downloads contain the keys in `config.jsonnet` and generated network files. Keep those files, Terraform state and raw outputs private. Studio does not automatically copy keys into the landing zone Vault.
 
@@ -279,63 +279,72 @@ This optional setup accepts only direct local requests, rejects forwarded reques
 closes permanently once the first account exists. Remote deployments should use
 `npm run admin:create` on the server. No default username or password exists.
 
-### Retrieve Security Zone policy OCIDs in Cloud Shell
+### Discover realm fields and policies in Cloud Shell
 
-In the realm editor, use the two download buttons:
-
-- **Download shared network policy script**: the four framework policies for the shared network recipe.
-- **Download environment policy script**: the 26 framework policies for environment recipes, including the four shared policies.
-
-The downloaded scripts are standalone Python 3 files. Upload both using the target
-tenancy Cloud Shell file-transfer menu and run:
+In the realm editor, select **Download realm discovery script**. Upload the single
+`studio-realm-discovery.py` file into the target tenancy Cloud Shell and run:
 
 ```bash
-python3 shared-network-security-zone-policies.py
-python3 environment-security-zone-policies.py
+python3 studio-realm-discovery.py > studio-realm-discovery.json
 ```
 
-Cloud Shell supplies a pre-authenticated OCI CLI and Python 3. The scripts preserve
-its authentication and selected CLI profile. They read the tenancy OCID from
-`OCI_CLI_TENANCY` or the active section of `OCI_CLI_CONFIG_FILE`; the active region is read from `OCI_CLI_REGION` or that same profile. The realm
-is derived from the tenancy OCID. Both downloads are generic across realms and
-regions; no Studio realm or region is embedded. Optional
-`--tenancy-ocid`, `--region`, and `--profile` arguments override these defaults:
+The generic script preserves Cloud Shell authentication and the active CLI profile.
+It reads the tenancy from `OCI_CLI_TENANCY` or the active `OCI_CLI_CONFIG_FILE`
+section, the region from `OCI_CLI_REGION` or that profile, and derives the realm
+from the tenancy OCID. Optional `--tenancy-ocid`, `--region` and `--profile` overrides
+remain available. No Studio-selected target realm or region is embedded.
+
+The script reads both policy selections with one paginated Cloud Guard policy-list
+operation, then calls `oci iam region list --all` for offered region identifiers
+and keys. Offered regions do not prove tenancy subscription or service availability.
+The active region is listed first when present. If region listing is unavailable,
+the report falls back to an explicitly marked active-region entry when its key is
+known, or marks regions for manual entry.
+
+API domain and active-region metadata are obtained where available from the local
+Python OCI SDK, `~/.oci/regions-config.json`, and `OCI_REGION_METADATA`, checking
+that the metadata's realm matches the tenancy. No instance metadata service lookup
+is enabled. Known Studio realm catalog values can supply reference names, console
+URLs, service principals and usage-report tenancy IDs. These fields are marked as
+reference data requiring operator confirmation, not live discoveries. Unknown
+fields remain null and are listed for manual completion. The console URL and
+service principals are never constructed from the API domain; the customer tenancy
+is never substituted for the usage-report tenancy. Enabled status remains a Studio
+operator choice.
+
+Download `studio-realm-discovery.json` using the Cloud Shell menu, select it in
+**Import realm discovery report** in Studio, and review the proposed fields,
+policy lists and source descriptions. Acknowledge the review and select
+**Use reviewed report in draft**. Complete unknown fields and confirm reference
+values before saving the realm. Importing does not save automatically; enabled
+status and revision are retained, and reports for a different realm are rejected
+when editing an existing realm. Unknown report fields are not imported.
+
+For labeled text output and individual copy/paste fields instead:
 
 ```bash
-python3 shared-network-security-zone-policies.py --tenancy-ocid YOUR_TENANCY_OCID --region YOUR_REGION
-python3 environment-security-zone-policies.py --tenancy-ocid YOUR_TENANCY_OCID --region YOUR_REGION
+python3 studio-realm-discovery.py --format text
 ```
 
-The only OCI operation is `cloud-guard security-policy-collection list-security-policies`
-with `--all`. Your Cloud Shell identity needs permission to list Security Zone
-policies. No landing zone needs to be deployed. The scripts do not create or
-modify any OCI resource and do not send results or credentials to Studio.
+The two policy sections contain newline-separated actual OCIDs, without quotes,
+commas or brackets. Shared network uses four policies; Environment uses 26,
+including the four shared policies. Copy each section into its corresponding
+Studio field. Mapping uses exact active Oracle-managed policy names from
+`shared/security-policy-mapping.json`. Missing or ambiguous policies, duplicate or
+foreign-realm OCIDs, or a failed policy-list request return a nonzero exit code
+without printing a partial report. Region-list failures produce explicit report
+warnings while retaining validated policy results.
 
-Each successful script prints only actual OCIDs to stdout, one per line, without
-quotes, commas, brackets or labels. Copy those lines into the corresponding
-**Shared network Security Zone policy OCIDs** or **Environment Security Zone policy
-OCIDs** field, review, and save the realm. Success and error messages go to stderr.
-You can also redirect stdout to a text file for inspection:
-
-```bash
-python3 shared-network-security-zone-policies.py > shared-network-policy-ocids.txt
-python3 environment-security-zone-policies.py > environment-policy-ocids.txt
-```
-
-Matching uses exact active Oracle-managed policy names from
-`shared/security-policy-mapping.json`. Missing or ambiguous matches, invalid
-OCIDs, realm mismatches and OCI errors return a nonzero exit code with no partial
-OCID output. Additional policies are not automatically selected. Scripts do not
-construct OCIDs by replacing realm strings. Keep the policy-name mapping under
-review as OCI evolves.
-
-The connection manager, credential uploads and server-side OCI discovery API have
-been removed. Existing private server data from older versions is left untouched
-and is no longer accessed by this feature. Existing server OCI configuration is
-not modified.
+Cloud Shell provides Python 3 and a pre-authenticated OCI CLI. Its identity needs
+Security Zone policy-list and IAM region-list access. No deployed landing zone is
+required. All OCI calls are read-only. Studio does not connect to OCI, accept
+credentials or receive data automatically from Cloud Shell. Existing private data
+from removed connection/credential features is left untouched and not accessed.
+Existing server OCI configuration is not modified.
 
 References: [Cloud Shell usage](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/devcloudshellgettingstarted.htm),
-[listing Security Zone policies](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/cloud-guard/security-policy-collection/list-security-policies.html).
+[region metadata](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/sdk_adding_new_region_endpoints.htm),
+[listing regions](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/iam/region/list.html).
 
 To reset an existing administrator password locally, run `npm run admin:reset`
 from the Studio server directory, using the same `STUDIO_DATA_DIR` as the server.
