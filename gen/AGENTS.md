@@ -446,3 +446,12 @@ Hybrid connectivity is a top-level add-on, not a platform or workload extension.
 - **Optional parameters**: Use `null` as default, not empty array/object. Test with `!= null`.
 - **Named parameters**: Always use named parameters when calling functions with optional args.
 - **Comments**: Use `//` style. Include function signature and parameter docs in header comment.
+
+## Fork realm and identity additions
+
+Validated `realm_profile` values can override built-in realm constants; keep
+`gen/realm-defaults.json` as the built-in realm metadata source. An optional
+`identity_domain: { mode: 'existing_default', id: '<domain OCID>' }` reuses Default
+and routes group definitions to that domain. Omitted mode retains upstream
+`identity_domains.common` creation and configurable naming. Keep OKE v0.3.0 and
+Orchestrator v2.4.1 wiring and the separate environment Security Zones stack.

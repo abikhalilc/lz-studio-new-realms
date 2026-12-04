@@ -110,8 +110,9 @@ describe('Resource Manager deployment link', () => {
     const url = new URL(link![1].replace(/&amp;/g, '&'));
 
     expect(`${url.origin}${url.pathname}`).toBe('https://cloud.oracle.com/resourcemanager/stacks/create');
-    expect(url.searchParams.get('zipUrl')).toBe('https://github.com/oci-landing-zones/terraform-oci-modules-orchestrator/archive/refs/tags/v2.4.1.zip');
-    expect(JSON.parse(url.searchParams.get('zipUrlVariables')!)).toEqual({ configuration_source: 'ocibucket' });
+    expect(url.searchParams.has('zipUrl')).toBe(false);
+    expect(markup).toContain('resource-manager-template.zip');
+    expect(url.searchParams.has('zipUrlVariables')).toBe(false);
     expect(markup).not.toContain('Hub routing');
     expect(markup).not.toContain('The Orchestrator resolves OCI Network Firewall route targets');
   });
@@ -151,7 +152,7 @@ it.each([1, 2] as const)('retains Home prerequisites for CIS%d DR with connectiv
   const html = renderToStaticMarkup(<MemoryRouter><WizardProvider initialModel={model}><ReviewStep designName="DR" /></WizardProvider></MemoryRouter>);
   expect(html).toContain('Deploy the Home Region stack first');
   expect(html.replace(/<[^>]*>/g, '')).toContain('compartments_output.json and network_output.json');
-  expect(html).toContain('oci_dependency_objects');
+  expect(html).toContain('as dependency objects');
   expect(html.includes('encryption keys')).toBe(cisLevel === 2);
 });
 
@@ -159,7 +160,7 @@ it('lists the Hub C backend network in phase 2 and identifies preliminary file l
   const model = emptyLzModel();
   model.network.hubKind = 'hub_c';
   const html = renderToStaticMarkup(<MemoryRouter><WizardProvider initialModel={model}><ReviewStep designName="Hub C" /></WizardProvider></MemoryRouter>);
-  const phase2 = html.split('exactly these phase 2 files')[1].split('Save the updated variables')[0];
+  const phase2 = html.split('The template selects these phase 2 files')[1].split('Save the updated variables')[0];
   expect(phase2).toContain('network_backends.json');
   expect(phase2).not.toContain('>network.json</code>');
   expect(html).toContain('File lists are a preview');
@@ -215,4 +216,17 @@ it('renders boolean settings consistently in the deployment instructions', () =>
   model.foundation.drRegion = 'eu-amsterdam-1';
   const html = renderToStaticMarkup(<MemoryRouter><WizardProvider initialModel={model}><ReviewStep designName="Home" /></WizardProvider></MemoryRouter>);
   expect(html).toContain('<span class="required-setting-name">save_output</span><span class="required-setting-equals"> = </span><span class="required-setting-value">true</span>');
+});
+
+it('summarizes existing Default identity and blocks downloads until its OCID is valid', () => {
+  const model = emptyLzModel();
+  model.foundation.notifications = { ...model.foundation.notifications!, default: 'ops@example.com' };
+  model.foundation.identityDomain = { mode: 'existing_default', id: '' };
+  const render = () => renderToStaticMarkup(<MemoryRouter><WizardProvider initialModel={model}><ReviewStep designName="Existing domain" /></WizardProvider></MemoryRouter>);
+  expect(render()).toContain('Existing Default domain');
+  expect(render()).toContain('Enter the OCID');
+  expect(render()).toMatch(/<button[^>]*disabled[^>]*>Download files/);
+  model.foundation.identityDomain.id = 'ocid1.domain.oc1..fixture';
+  expect(render()).not.toContain('Enter the OCID');
+  expect(render()).toContain('4. Verify deployed settings');
 });

@@ -1,3 +1,5 @@
+import type { RealmProfile } from '../../shared/realm';
+import { realmProfileOverride } from './realmCatalog';
 /**
  * lzConfig — derives the Landing Zone config object from the canonical model and
  * serialises it in the jsonnet style the generator expects.
@@ -61,6 +63,9 @@ export interface LzConfig {
   }>;
   hybrid_connectivity?: HybridConnectivity;
   realm: string;
+  realm_profile?: RealmProfile;
+  identity_domain?: { mode: 'existing_default'; id: string };
+  deployment_settings?: { include_example_load_balancer: boolean; cloud_guard_target_scope: 'tenancy' | 'security_zone'; activate_audit_connector?: boolean };
   region: string;
   region_short_name: string;
   cis_level: 1 | 2;
@@ -218,6 +223,9 @@ export function buildConfig(model: LzModel, includeExadata = true): LzConfig {
       ...(connection.role === 'acceptor' && connection.requestorGroupOcid?.trim() ? { requestor_group_ocid: connection.requestorGroupOcid.trim() } : {}),
     }])) } : {}),
     realm: f.realm,
+    ...(realmProfileOverride(f.realm) ?? f.realmProfile ? { realm_profile: realmProfileOverride(f.realm) ?? f.realmProfile } : {}),
+    ...(f.identityDomain ? { identity_domain: { ...f.identityDomain } } : {}),
+    deployment_settings: { include_example_load_balancer: false, activate_audit_connector: true, cloud_guard_target_scope: 'security_zone' },
     region: f.region,
     region_short_name: f.regionShortName,
     cis_level: f.cisLevel,
@@ -396,9 +404,12 @@ export function serializeConfig(model: LzModel, upToStep = Infinity, redactSecre
   return [
     '{',
     `  realm: ${quote(c.realm)},`,
+    ...(c.realm_profile ? [`  realm_profile: ${JSON.stringify(c.realm_profile)},`] : []),
+    ...(c.identity_domain ? [`  identity_domain: ${JSON.stringify(c.identity_domain)},`] : []),
     `  region: ${quote(c.region)},`,
     `  region_short_name: ${quote(c.region_short_name)},`,
     `  cis_level: ${c.cis_level},`,
+    `  deployment_settings: ${jsonnetValue(c.deployment_settings)},`,
     ...(c.stack_scope ? [`  stack_scope: ${quote(c.stack_scope)},`] : []),
     ...(c.dr_region ? [`  dr_region: ${quote(c.dr_region)},`] : []),
     ...(c.notification_emails ? [`  notification_emails: ${jsonnetValue(c.notification_emails)},`] : []),

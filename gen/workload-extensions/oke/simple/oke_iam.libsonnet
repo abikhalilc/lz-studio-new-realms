@@ -47,9 +47,9 @@ local domain = identity_domain.common_name(ctx.params.config);
       description: desc.group.platform(ctx.env_long_title, 'OKE', 'Kubernetes RBAC viewer'),
     },
   },
-  groups_configuration+: { groups+: groups },
+  [if !identity_domain.from_config(ctx.params.config).existing then 'groups_configuration']+: { groups+: groups },
   [if domain != identity_domain.default_name then 'identity_domain_groups_configuration']+: {
-    default_identity_domain_id: 'COMMON-DOMAIN',
+    default_identity_domain_id: identity_domain.from_config(ctx.params.config).id,
     groups+: groups,
   },
 

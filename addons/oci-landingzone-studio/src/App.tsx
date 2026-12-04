@@ -6,10 +6,12 @@ import React from 'react';
 import { BrowserRouter as Router, Routes, Route, Navigate } from 'react-router-dom';
 import { getRouterBasename } from './services/pagesBase';
 import './index.css';
+import RealmCatalogGate from './components/RealmCatalogGate';
 import { ErrorNotice } from './components/FieldError';
 
 const Dashboard = React.lazy(() => import('./pages/Dashboard'));
 const WizardShell = React.lazy(() => import('./pages/WizardShell'));
+const RealmAdmin = React.lazy(() => import('./pages/RealmAdmin'));
 const Changelog = React.lazy(() => import('./pages/Changelog'));
 
 const routeFallback = (
@@ -58,12 +60,13 @@ export default function App() {
     <AppErrorBoundary>
       <Router basename={getRouterBasename(import.meta.env.BASE_URL)}>
         <React.Suspense fallback={routeFallback}>
-          <Routes>
+          <RealmCatalogGate><Routes>
             <Route path="/"       element={<Dashboard />} />
             <Route path="/lz/:id" element={<WizardShell />} />
+            <Route path="/admin/realms" element={<RealmAdmin />} />
             <Route path="/changelog" element={<Changelog />} />
             <Route path="*"       element={<Navigate to="/" replace />} />
-          </Routes>
+          </Routes></RealmCatalogGate>
         </React.Suspense>
         <a className="studio-feedback-link" href="mailto:oci-landing-zone-studio-feedback_grp@oracle.com">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75"

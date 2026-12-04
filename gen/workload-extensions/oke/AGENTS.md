@@ -135,3 +135,7 @@ If those assumptions are missing, present the CIDRs as an example or starting po
 - When changing the OKE contract, update the generator, fixtures, tests, published JSON, and OKE docs in the same change.
 
 - Config-mode landing zones with OKE omit the example hub L7 load balancer. OKE public load balancers remain opt-in and Kubernetes-managed through the `public_load_balancer` capability; that capability does not create the IaC-owned example LB.
+
+- Fork existing-Default mode uses `identity_domain` metadata from the normalized
+  config to qualify OKE policies with Default and put groups in the existing
+  domain. Preserve the upstream configurable common-domain mode when omitted.

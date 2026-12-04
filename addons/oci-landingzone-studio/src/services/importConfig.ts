@@ -1,3 +1,4 @@
+import { validateRealm } from '../../shared/realm';
 /** Reconstruct only configurations that Studio can edit without losing values. */
 import { emptyLzModel } from '../model/defaults';
 import type { ExadataNotifications, HubKind, LzModel, OkePlatformParams, PlatformConfig, Subnet } from '../model/types';
@@ -193,6 +194,16 @@ export function importConfig(value: unknown): ImportedConfig {
     realm: text(config.realm, 'realm'), region: text(config.region, 'region'),
     regionShortName: text(config.region_short_name, 'region_short_name'), cisLevel,
   };
+  if (config.realm_profile != null) model.foundation.realmProfile = validateRealm(config.realm_profile);
+  if (config.deployment_settings !== undefined) {
+    const settings = object(config.deployment_settings, 'deployment_settings');
+    if (settings.include_example_load_balancer !== false || settings.activate_audit_connector !== true || settings.cloud_guard_target_scope !== 'security_zone') invalid('deployment_settings');
+  }
+  if (config.identity_domain != null) {
+    const domain = object(config.identity_domain, 'identity_domain');
+    if (domain.mode !== 'existing_default') invalid('identity_domain.mode');
+    model.foundation.identityDomain = { mode: 'existing_default', id: text(domain.id, 'identity_domain.id') };
+  }
   if (config.stack_scope !== undefined) model.foundation.stackScope = choice(config.stack_scope, ['complete', 'regional'] as const, 'stack_scope');
   if (config.dr_region !== undefined) model.foundation.drRegion = text(config.dr_region, 'dr_region');
   const bastion = config.bastion == null ? undefined : object(config.bastion, 'bastion');
@@ -272,6 +283,8 @@ export function importConfig(value: unknown): ImportedConfig {
     model.sharedPlatforms.push({ ...restored, type: restored.type });
   }
   const warnings: string[] = [];
+  if (config.deployment_settings === undefined) warnings.push('Review this migration: Studio omits the example hub load balancer, activates audit export and uses Security Zone-owned Cloud Guard targets. Review the Plan before Apply.');
+  if (config.deployment_settings === undefined) warnings.push('Regenerated exports omit the example hub load balancer, activate audit export, and use Security Zone-owned Cloud Guard coverage. Review the Plan before updating an existing deployment.');
   if (config.notification_emails === undefined) warnings.push('This export has no notification recipients. Enter them in Foundation before generating a new package.');
   if (model.foundation.stackScope === 'regional') warnings.push('Choose the Home Region in Foundation and review its dependencies in Review before deploying this DR stack.');
   restoreExadata(model, 'exacc', shared, envs, warnings);
@@ -292,6 +305,7 @@ export function importConfig(value: unknown): ImportedConfig {
     }));
     return [name, { ...env, projects: env.projects ?? {}, platforms }];
   })), security_targets: securityTargets, shared_platforms: config.shared_platforms ?? {} };
+  expected.deployment_settings = config.deployment_settings ?? buildConfig(model).deployment_settings;
   if (config.bastion === null) delete expected.bastion;
   if (bastion) expected.bastion = { ...bastion, max_session_ttl_in_seconds: bastion.max_session_ttl_in_seconds ?? 3600 };
   const diff = difference(expected, buildConfig(model));

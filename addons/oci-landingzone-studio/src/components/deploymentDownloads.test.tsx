@@ -1,10 +1,12 @@
+import { readFileSync } from 'node:fs';
+import { setTemplateSourceLoader } from '../export/resourceManagerTemplate';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { MemoryRouter } from 'react-router-dom';
 import { strFromU8, unzipSync } from 'fflate';
 import { emptyLzModel } from '../model/defaults';
 import { createLZ, getOutputs, saveDisasterRecoveryLZ, saveLZ, saveOutputs } from '../services/lzStore';
-import { createDrDraft } from '../services/disasterRecoveryDesign';
+import { createDrDraft, createDrHubNetwork } from '../services/disasterRecoveryDesign';
 import { drDesignFingerprint } from '../services/disasterRecoverySavedDesign';
 import { serializeConfig } from '../services/lzConfig';
 import { generateDeploymentFiles } from '../services/deploymentGeneration';
@@ -41,6 +43,7 @@ vi.mock('../export/download', () => ({ downloadTextFile: vi.fn() }));
 vi.mock('../export/zip', async (original) => ({ ...await original<typeof import('../export/zip')>(), downloadBlob: vi.fn() }));
 
 beforeEach(() => {
+  setTemplateSourceLoader(async () => new Uint8Array(readFileSync('3rd/orchestrator/upstream-v2.4.1.zip')));
   vi.clearAllMocks();
   vi.mocked(generateDeploymentFiles).mockReset();
   controls.buttons = [];
@@ -127,7 +130,10 @@ function button(label: string) {
 
 async function downloadedFiles() {
   const blob = vi.mocked(downloadBlob).mock.calls.at(-1)![1];
-  return Object.fromEntries(Object.entries(unzipSync(new Uint8Array(await blob.arrayBuffer()))).map(([name, value]) => [name, strFromU8(value)]));
+  const entries = unzipSync(new Uint8Array(await blob.arrayBuffer()));
+  expect(entries['resource-manager-template.zip']).toBeDefined();
+  expect(Object.keys(unzipSync(entries['resource-manager-template.zip'])).some(name => name.endsWith('/rms-facade/studio_deployment.tf'))).toBe(true);
+  return Object.fromEntries(Object.entries(entries).filter(([name]) => name !== 'resource-manager-template.zip').map(([name, value]) => [name, strFromU8(value)]));
 }
 
 describe('deployment downloads use the current factory', () => {
@@ -205,7 +211,8 @@ describe('deployment downloads use the current factory', () => {
 
   it('regenerates each legacy regional download without merging cached files', async () => {
     const model = emptyLzModel();
-    const draft = createDrDraft(model);
+    model.foundation.notifications = { ...model.foundation.notifications!, default: 'ops@example.com' };
+    const draft = { ...createDrDraft(model), region: 'eu-amsterdam-1', regionConfirmed: true, hubNetwork: createDrHubNetwork(model.network.hubKind) };
     const record = saveDisasterRecoveryLZ({ name: 'Combined', model, draft, sourceLabel: 'Home' }).record!;
     saveOutputs(record.id, { config: drDesignFingerprint(model, draft), files: {
       'Home/config.jsonnet': '{}', 'Home/network.json': '{"revision":"old"}', 'DR/config.jsonnet': '{}', 'DR/network.json': '{"revision":"old"}', 'Home/removed.json': '{"revision":"old"}',
@@ -214,9 +221,9 @@ describe('deployment downloads use the current factory', () => {
     renderToStaticMarkup(<MemoryRouter><SavedLzList /></MemoryRouter>);
 
     await button('Download LZ config')();
-    expect(await downloadedFiles()).toEqual({ 'network.json': '{"revision":"fresh-home"}' });
+    expect(await downloadedFiles()).toMatchObject({ 'network.json': '{"revision":"fresh-home"}' });
     await button('Download LZ DR config')();
-    expect(await downloadedFiles()).toEqual({ 'network.json': '{"revision":"fresh-dr"}' });
+    expect(await downloadedFiles()).toMatchObject({ 'network.json': '{"revision":"fresh-dr"}' });
     expect(generateDeploymentFiles).toHaveBeenCalledTimes(2);
     expect(generateDeploymentFiles).toHaveBeenCalledWith({ model, legacyDr: draft }, expect.any(AbortSignal));
     expect(getOutputs(record.id)?.files).toEqual({ 'Home/network.json': '{"revision":"fresh-home"}', 'DR/network.json': '{"revision":"fresh-dr"}' });
@@ -224,7 +231,8 @@ describe('deployment downloads use the current factory', () => {
 
   it('uses the scope-specific guide instead of the combined guide for legacy downloads', async () => {
     const model = emptyLzModel();
-    const draft = createDrDraft(model);
+    model.foundation.notifications = { ...model.foundation.notifications!, default: 'ops@example.com' };
+    const draft = { ...createDrDraft(model), region: 'eu-amsterdam-1', regionConfirmed: true, hubNetwork: createDrHubNetwork(model.network.hubKind) };
     saveDisasterRecoveryLZ({ name: 'Combined', model, draft, sourceLabel: 'Home' });
     vi.mocked(generateDeploymentFiles).mockResolvedValue({ config: drDesignFingerprint(model, draft), files: {
       'Home/network.json': '{}', 'Home/README.txt': 'Home instructions',
@@ -260,4 +268,21 @@ describe('deployment downloads use the current factory', () => {
     expect(downloadBlob).not.toHaveBeenCalled();
     expect(getOutputs(record.id)).toEqual(saved);
   });
+});
+
+it('does not download a saved design superseded while its deployment template is loading', async () => {
+  const model = emptyLzModel(); const record = createLZ('Template wait', model).record!;
+  saveOutputs(record.id, { config: serializeConfig(model), files: { 'network.json': '{}' } });
+  vi.mocked(generateDeploymentFiles).mockResolvedValue({ config: serializeConfig(model), files: { 'network.json': '{}' } });
+  let release!: (bytes: Uint8Array) => void;
+  let started!: () => void;
+  const loading = new Promise<void>(resolve => { started = resolve; });
+  setTemplateSourceLoader(() => { started(); return new Promise<Uint8Array>(resolve => { release = resolve; }); });
+  renderToStaticMarkup(<MemoryRouter><SavedLzList /></MemoryRouter>);
+  const pending = button('Download LZ config')();
+  await loading;
+  expect(saveLZ(record.id, { ...model, foundation: { ...model.foundation, cisLevel: 1 } }).ok).toBe(true);
+  release(new Uint8Array(readFileSync('3rd/orchestrator/upstream-v2.4.1.zip')));
+  await pending;
+  expect(downloadBlob).not.toHaveBeenCalled();
 });

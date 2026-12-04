@@ -7,6 +7,8 @@ local subnet_utils = import 'lib/subnets.libsonnet';
 local validation = import 'lib/validation.libsonnet';
 local cost_governance = import 'lib/cost_governance.libsonnet';
 local identity_domain = import 'lib/identity_domain.libsonnet';
+local deployment_settings = import 'lib/deployment_settings.libsonnet';
+local realm_profiles = import 'lib/realm_profile.libsonnet';
 local hybrid_contract = import 'addons/oci-hybrid-connectivity/config.libsonnet';
 local bastion_contract = import 'addons/oci-bastion/config.libsonnet';
 
@@ -201,8 +203,11 @@ local bastion_contract = import 'addons/oci-bastion/config.libsonnet';
     local realm =
       if std.objectHas(config, 'realm') && config.realm != null then config.realm
       else 'oc1';
-    assert std.member(supported_realms, realm) :
+    local realm_profile = realm_profiles.normalize(std.get(config, 'realm_profile', null), realm);
+    assert std.member(supported_realms, realm) || realm_profile != null :
            'config.realm must be one of: %s' % std.join(', ', supported_realms);
+
+    local existing_domain = identity_domain.normalize_existing(std.get(config, 'identity_domain', null), realm);
 
     local raw_cis_level =
       if std.objectHas(config, 'cis_level') && config.cis_level != null then config.cis_level
@@ -493,6 +498,9 @@ local bastion_contract = import 'addons/oci-bastion/config.libsonnet';
       region: region,
       region_short_name: region_short_name,
       realm: realm,
+      [if realm_profile != null then 'realm_profile']: realm_profile,
+      deployment_settings: deployment_settings.normalize(std.get(config, 'deployment_settings', null)),
+      [if existing_domain != null then 'identity_domain']: existing_domain,
       cis_level: cis_level,
       stack_scope: stack_scope,
       dr_region: dr_region,

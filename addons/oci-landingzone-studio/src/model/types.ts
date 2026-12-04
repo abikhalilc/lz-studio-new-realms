@@ -14,6 +14,8 @@ import type { ResourceKind } from '../services/generatedResources';
 import type { HybridConnectivity } from './hybridConnectivity';
 
 export interface FoundationConfig {
+  /** Portable realm constants; refreshed from the shared catalog before export. */
+  realmProfile?: import('../../shared/realm').RealmProfile;
   stackScope?: 'complete' | 'regional';
   /** Regional stacks reuse tenancy-level prerequisites from this Home region. */
   homeRegion?: string;
@@ -26,6 +28,8 @@ export interface FoundationConfig {
   regionShortName: string; // three-letter region key, e.g. fra
   /** Generator security and observability baseline. */
   cisLevel: 1 | 2;
+  /** Omitted: create id_lz_common. Existing mode reuses the operator's Default domain. */
+  identityDomain?: { mode: 'existing_default'; id: string };
   /** One-OE notification topic recipients; blank fields keep the published placeholder. */
   notifications?: OneOeNotifications;
 }

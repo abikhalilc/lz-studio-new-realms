@@ -42,6 +42,7 @@ function(config, n, realm_constants, topo)
     // GRP-LZ-{ENV}-{PROJ}-ADMIN-KEY -> n.key_global('GRP', [env, proj, 'ADMIN'])
     // PCY-LZ-{ENV}-{PROJ}-ADMIN-KEY -> n.key_global('PCY', [env, proj, 'ADMIN'])
 
+    identity_domain:: identity_domain.from_config(config_input),
     domain_display:: identity_domain.common_name(config_input),
 
     // --- Group name constants (kept in sync with naming module to prevent group/policy drift) ---

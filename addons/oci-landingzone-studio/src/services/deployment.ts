@@ -1,3 +1,4 @@
+import { getRealmProfile } from './realmCatalog';
 import { deploymentStages, environmentSecurityZonesFile } from '../generator/outputNames';
 import type { LzConfig } from './lzConfig';
 
@@ -11,7 +12,20 @@ export const DEPLOY_TO_OCI_URL = `${RESOURCE_MANAGER_STACKS_URL}/create?${new UR
   zipUrlVariables: JSON.stringify({ configuration_source: 'ocibucket' }),
 })}`;
 
-export const PRIVATE_SOURCE_STEP = 'Unzip the download and review the generated JSON files. Replace required placeholders, then upload the files listed for the base deployment to your private Object Storage bucket.';
+export function deploymentConsoleLinks(config: Pick<LzConfig, 'realm' | 'region' | 'realm_profile'>): { stacksUrl: string; createStackUrl: string } | null {
+  const profile = config.realm_profile ?? getRealmProfile(config.realm);
+  const base = profile?.enabled ? profile.consoleUrl : undefined;
+  if (!base) return null;
+  const stacks = new URL('/resourcemanager/stacks', base);
+  stacks.searchParams.set('region', config.region);
+  const create = new URL('/resourcemanager/stacks/create', base);
+  create.searchParams.set('region', config.region);
+  return { stacksUrl: stacks.toString(), createStackUrl: create.toString() };
+}
+
+export const OC41_CONSOLE_STEP = 'Use the resource-manager-template.zip included in this Studio download. OC41 resource provisioning and Resource Manager provider behavior still require deployment validation. Confirm the private Object Storage settings and region before planning.';
+
+export const PRIVATE_SOURCE_STEP = 'Unzip the download and review resource-manager-template.zip and the generated JSON files. Replace required placeholders, then upload the files listed for the base deployment to your private Object Storage bucket.';
 export const APPLY_STEP = 'Select Create without running an apply. From the stack details page, select Plan, review the changes and policy impact, then select Apply. Wait for a successful apply before starting phase 2.';
 export const UPDATE_STEP = 'Save the updated variables. Run Plan, review the changes, then Apply in the same stack. Wait for a successful apply.';
 export const EXISTING_DEPLOYMENT_STEP = 'Use the existing stack and Terraform state. Retain the complete desired configuration, including resources already managed by that stack.';
@@ -53,6 +67,7 @@ export function deploymentPrerequisites(config: LzConfig): string[] {
   const peers = Object.values(config.remote_peering_connections ?? {});
   const tunnels = Object.values(config.hybrid_connectivity?.ipsecs ?? {}).flatMap((vpn) => Object.values(vpn.tunnels_management));
   return [
+    ...(config.realm === 'oc41' ? ['OC41 usage reports: cross-tenancy access to the reporting tenancy is omitted because its OCID is not verified. Local usage-report and budget permissions remain.'] : []),
     ...(regional ? [
       'Deploy the Home Region stack first with matching compartments, project and platform IAM, and governance.'
         + (config.cis_level === 2 ? ' Select this DR region in Home to grant Object Storage access to its encryption keys.' : ''),
@@ -66,7 +81,7 @@ export function deploymentPrerequisites(config: LzConfig): string[] {
   ];
 }
 
-function dependencyFiles(config: LzConfig): string[] {
+export function dependencyFiles(config: LzConfig): string[] {
   if (config.stack_scope === 'regional') return ['compartments_output.json', 'network_output.json'];
   return Object.values(config.remote_peering_connections ?? {}).some((peer) => peer.peer_id && !peer.peer_id.startsWith('ocid1.'))
     ? ['network_output.json'] : [];
@@ -85,7 +100,7 @@ export function deploymentSettings(config: LzConfig): string[] {
   const dependencies = dependencyFiles(config);
   const names = dependencies.map((file) => '`' + file + '`').join(' and ');
   return [
-    ...(dependencies.length ? [`Copy ${names} from the completed ${config.stack_scope === 'regional' ? 'Home' : 'RPC acceptor'} deployment to this stack's private configuration bucket. Set \`oci_dependency_objects\` to ${names}. Keep these files out of \`oci_configuration_objects\`.`] : []),
+    ...(dependencies.length ? [`Copy ${names} from the completed ${config.stack_scope === 'regional' ? 'Home' : 'RPC acceptor'} deployment to this stack's private configuration bucket. The template automatically selects ${names} as dependency objects. Keep these files out of \`oci_configuration_objects\`.`] : []),
     ...(outputFiles(config).length ? ['Set `save_output = true` to write runtime outputs for the dependent deployment.'] : []),
   ];
 }
@@ -123,6 +138,7 @@ export function deploymentCliSteps(config: LzConfig): string[] {
   const dependencyNames = dependencies.map((file) => '`' + file + '`').join(' and ');
   const outputNames = outputs.map((file) => '`' + file + '`').join(' and ');
   return [
+    ...(config.realm !== 'oc1' ? [`Verify that the OCI provider recognizes realm ${config.realm}, region ${config.region}, and API domain ${(config.realm_profile ?? getRealmProfile(config.realm))?.apiDomain ?? 'supplied by the realm operator'} before planning.`] : []),
     `Download and extract Orchestrator ${ORCHESTRATOR_VERSION}. Use \`rms-facade\` as the working directory, with your approved OCI authentication and Terraform state. Keep the generated JSON files locally instead of uploading them to a bucket.`,
     'In a private `deployment.tfvars` file, set `configuration_source = "file"`, `tenancy_ocid` and `region`. Set `local_config_file_paths` to absolute paths for the phase 1 files listed above.',
     ...(dependencies.length ? [`Set \`local_dependency_file_paths\` to the absolute paths of ${dependencyNames} from the completed ${config.stack_scope === 'regional' ? 'Home' : 'RPC acceptor'} deployment.`] : []),
@@ -150,22 +166,32 @@ export function deploymentReadme(config: LzConfig, files: string[]): string {
     'Upload only the generated deployment JSON files; do not mix them with published blueprint files.',
     '',
     '2. Create and apply phase 1',
-    `Open ${DEPLOY_TO_OCI_URL} and select rms-facade as the working directory.`,
-    'Confirm configuration_source = "ocibucket". Enter your bucket in oci_configuration_bucket and set oci_configuration_objects to exactly these phase 1 files:',
+    `Open ${deploymentConsoleLinks(config)?.createStackUrl ?? "the realm Resource Manager console"}, upload resource-manager-template.zip, and select rms-facade as the working directory.`,
+    'The template manages oci_configuration_objects automatically; do not select unrelated files.',
+    'Confirm configuration_source = "ocibucket". Enter your bucket in oci_configuration_bucket and choose studio_deployment_phase = "phase1". The template selects these phase 1 files:',
     ...first.files.map((file) => `  ${file}`),
     ...deploymentSettings(config),
     APPLY_STEP,
     '',
     '3. Update and apply phase 2',
     ...(config.hub.kind === 'hub_c' ? HUB_C_BACKEND_STEPS : []),
-    'In the same stack, edit the variables. Replace oci_configuration_objects with exactly these phase 2 files, keeping the same security and observability files.',
+    'In the same stack, edit the variables. Set studio_deployment_phase = "phase2". The template selects these phase 2 files, keeping the same security and observability files.',
     ...second.files.map((file) => `  ${file}`),
     UPDATE_STEP,
     ...deploymentOutputs(config),
+    ...deploymentVerification(config),
     ...(handover.length ? ['', '4. Complete external setup', ...handover] : []),
     ...(securityZones.length ? ['', 'Deploy optional environment Security Zones', ...securityZones, ENVIRONMENT_SECURITY_ZONES_GUIDE] : []),
     '', 'Updating an existing landing zone', EXISTING_DEPLOYMENT_STEP,
     '', 'Alternative: Terraform CLI or CI/CD', ...deploymentCliSteps(config).map((step, i) => `${i + 1}. ${step}`),
     '',
   ].join('\n').replaceAll('`', '');
+}
+
+export function deploymentVerification(config: LzConfig): string[] {
+  return config.stack_scope === 'regional' ? [] : [
+    config.deployment_settings?.cloud_guard_target_scope === 'security_zone'
+      ? 'Cloud Guard: verify the Security Zone target for cmp-landingzone has Configuration and Activity detector recipes after Apply. Repeat for the child Security Zones created by the separate environment add-on. A successful Apply alone does not confirm detector attachments. Review the externally managed tenancy-root target and any Threat or Responder requirements separately.'
+      : "Cloud Guard: verify the deployed tenancy-root target's coverage and attached recipes after Apply. Existing targets skipped by the module retain their current recipe attachments; successful Apply alone does not confirm Studio's requested cloned recipes were attached.",
+  ];
 }

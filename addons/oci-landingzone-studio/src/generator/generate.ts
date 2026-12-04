@@ -1,3 +1,5 @@
+import { loadRealmCatalog, realmSelectionError } from '../services/realmCatalog';
+import { identityDomainError } from '../services/identityDomain';
 /**
  * generate — run the real OCI landing-zone jsonnet generator over the wizard's
  * canonical config and hand back the deployable JSON artifacts.
@@ -88,6 +90,10 @@ export function generateFromUpstreamDefaults(profile: string): Promise<Record<st
 
 /** Run the generator over a wizard model. */
 export async function generateOutputs(model: LzModel): Promise<GeneratedOutputs> {
+  if (typeof location !== 'undefined') await loadRealmCatalog();
+  const realmError = realmSelectionError(model.foundation);
+  const domainError = identityDomainError(model.foundation);
+  if (realmError || domainError) throw new GeneratorError(realmError ?? domainError!);
   const issues = [...validateBastion(model), ...validateHybridConnectivity(model), ...validatePlatformContracts(model), ...validateOkeModel(model), ...validateExadataModel(model), ...validateRemotePeering(model), ...validateRegionalDeployment(model)];
   const shortNameError = regionShortNameError(model.foundation.regionShortName);
   if (shortNameError) issues.push(shortNameError);

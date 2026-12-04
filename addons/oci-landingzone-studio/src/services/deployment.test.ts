@@ -1,3 +1,4 @@
+import { deploymentConsoleLinks } from './deployment';
 import { describe, expect, it } from 'vitest';
 import { DEPLOY_TO_OCI_URL, ORCHESTRATOR_RELEASE_URL, deploymentReadme, deploymentPrerequisites, deploymentSettings, deploymentCliSteps, expectedDeploymentFiles } from './deployment';
 import { emptyLzModel } from '../model/defaults';
@@ -98,7 +99,7 @@ describe('default deployment settings', () => {
     config.remote_peering_connections = { peer };
     expect(deploymentSettings(config).join('\n').replaceAll('`', '')).toContain('save_output = true');
     config.remote_peering_connections = { peer: { ...peer, peer_id: 'RPC-AMS-LZ-PEER-KEY' } };
-    expect(deploymentSettings(config).join('\n').replaceAll('`', '')).toContain('Set oci_dependency_objects to network_output.json');
+    expect(deploymentSettings(config).join('\n').replaceAll('`', '')).toContain('automatically selects network_output.json as dependency objects');
     config.remote_peering_connections = { peer: { ...peer, peer_id: 'ocid1.remotepeeringconnection.oc1..example' } };
     expect(deploymentSettings(config).join('\n')).not.toContain('oci_dependency_objects');
     expect(deploymentCliSteps(config).join('\n')).not.toContain('local_dependency_file_paths');
@@ -112,12 +113,12 @@ describe('default deployment settings', () => {
     expect(steps).toContain('save_output = true');
     expect(steps).toContain('compartments_output.json');
     expect(steps).toContain('network_output.json');
-    expect(steps).toContain('oci_dependency_objects');
+    expect(steps).toContain('as dependency objects');
     expect(steps.includes('encryption keys')).toBe(cis === 2);
     expect(deploymentCliSteps(config).join('\n').replaceAll('`', '')).toContain('local_dependency_file_paths to the absolute paths of compartments_output.json and network_output.json');
     const guide = deploymentReadme(config, expectedDeploymentFiles(config));
     expect(guide.indexOf('On Home, set save_output')).toBeLessThan(guide.indexOf('2. Create and apply phase 1'));
-    expect(guide.indexOf('Set oci_dependency_objects')).toBeLessThan(guide.indexOf('Select Create'));
+    expect(guide.indexOf('as dependency objects')).toBeLessThan(guide.indexOf('Select Create'));
     expect(guide).not.toContain('Set save_output = true to write runtime outputs');
   });
 
@@ -142,7 +143,7 @@ describe('default deployment settings', () => {
     const second = guide.split('3. Update and apply phase 2')[1];
     expect(second).toContain('  network_backends.json');
     expect(second).not.toContain('  network.json');
-    expect(second.indexOf('Configure the third-party firewall VMs')).toBeLessThan(second.indexOf('Replace oci_configuration_objects'));
+    expect(second.indexOf('Configure the third-party firewall VMs')).toBeLessThan(second.indexOf('Set studio_deployment_phase'));
     expect(second.indexOf('  network_backends.json')).toBeLessThan(second.indexOf('Save the updated variables'));
   });
 
@@ -165,4 +166,16 @@ describe('default deployment settings', () => {
     const bgp = buildConfig(model);
     expect(deploymentReadme(bgp, expectedDeploymentFiles(bgp))).toContain('For the BGP tunnels');
   });
+});
+
+it.each([
+  ['oc1', 'eu-frankfurt-1', 'https://cloud.oracle.com'],
+  ['oc19', 'eu-frankfurt-2', 'https://cloud.oracle.eu'],
+  ['oc41', 'me-dubai-3', 'https://cloud.dutechcloud.ae'],
+])('routes %s deployments to the realm console with uploaded templates', (realm, region, consoleOrigin) => {
+  const links = deploymentConsoleLinks({ realm, region })!;
+  const url = new URL(links.createStackUrl);
+  expect(url.origin).toBe(consoleOrigin); expect(url.searchParams.get('region')).toBe(region);
+  expect(url.searchParams.has('zipUrl')).toBe(false);
+  expect(deploymentConsoleLinks({ realm: 'oc99', region: 'zz-test-1' })).toBeNull();
 });

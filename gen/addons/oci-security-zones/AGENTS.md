@@ -24,3 +24,7 @@ Select exactly one configuration per stack; it may contain recipe/zone pairs for
 ## Validation
 
 Run the `security_zones_addon` pass/fail fixtures through `tests.gen.test_fixture_cases`, regenerate snapshots, compare against the entrypoints and check that other published artifacts remain unchanged. OCI plan/apply require a separately reviewed target tenancy; source tests and schema checks do not establish runtime enforcement.
+
+Config-mode administrated realms may provide `landing_zone_config.realm_profile`.
+Validate that it matches the selected realm and resolve environment policy IDs
+from that profile; published profiles retain the built-in realm constants.

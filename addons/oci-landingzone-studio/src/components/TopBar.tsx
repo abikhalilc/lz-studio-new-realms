@@ -57,6 +57,7 @@ export default function TopBar({ center, right, onEmptySpaceClick }: {
         aria-hidden="true"
       />
       {center && <div style={css.center} className="studio-topbar-center">{center}</div>}
+      {!center && <Link to="/admin/realms" style={css.version}>Administration</Link>}
       {right && <div style={css.right} className="studio-topbar-right">{right}</div>}
     </div>
   );

@@ -184,3 +184,134 @@ Copyright (c) 2026 Oracle and/or its affiliates.
 Licensed under the Universal Permissive License (UPL), Version 1.0.
 
 See [LICENSE](../../LICENSE.txt) for more details.
+
+
+## Shared realm administration and OC41
+
+### Shared administration
+
+Open **Administration** in the top navigation, or `/admin/realms`. A standalone
+administrator account can create, edit, disable and delete realms, including
+their regions, console/API domains, service principals and Security Zone policy
+OCIDs. Changes are shared by every browser using the same Studio server.
+The original OC1, OC19 and OC41 catalog is seeded once from
+[`gen/realm-defaults.json`](../../gen/realm-defaults.json).
+
+From this add-on directory, use Node.js **22.18 or later**:
+
+```sh
+npm install
+npm run admin:create
+npm run server
+```
+
+Administrator creation prompts for a username and a hidden password (at least
+12 characters). There is no default account/password. Keep the server running.
+Building or starting the frontend also needs the Go/WASM toolchain described in
+the [runtime requirements](3rd/go-jsonnet/README.md#runtime-requirements).
+For development, run `npm run dev` in another terminal; its `/api` proxy uses the
+server on port 8787. For a built installation, run `npm run build` and open
+`http://127.0.0.1:8787/admin/realms`; the server serves the frontend and API together.
+
+The server defaults to `127.0.0.1:8787`. `STUDIO_API_HOST`, `STUDIO_API_PORT` and
+`STUDIO_DATA_DIR` configure its binding and database directory. To share it over
+a network, operate one server behind an HTTPS reverse proxy on the same origin,
+preserve the Host header, and set `STUDIO_SECURE_COOKIES=1`. Use the same data
+directory for `admin:create` and the running server. Pure static hosting retains
+the built-in catalog but cannot provide shared administration.
+
+The private SQLite database defaults to `.studio-data/studio.sqlite`, is excluded
+from Git, and contains realms, salted scrypt password hashes, expiring hashed
+sessions, and the realm change audit trail. Back up this directory with your
+normal server backups (stop the server before a filesystem copy). Session cookies
+are HttpOnly and SameSite Strict; writes require same-origin and CSRF checks.
+Sign-in attempts are rate limited. Studio does not accept OCI credentials or
+connect to a tenancy; policy retrieval uses downloadable Cloud Shell scripts.
+
+Realm IDs are immutable. Disabled/deleted realms disappear from new-design
+choices and block new exports for saved designs using them; designs are not
+silently moved to another realm. At least one enabled realm must remain. The
+first configured region is the new-design default. Other browsers refresh the
+catalog when focused, and export refreshes it before generation. Concurrent edits
+are checked by revision, and changes are recorded with the administrator name.
+
+Administrators must supply verified realm-specific service principals and policy
+OCIDs. Cross-realm policy IDs and invalid console origins are rejected. Leave the
+usage-report tenancy blank when unverified. An administrated profile is embedded
+as `realm_profile` in exported config, keeping CLI generation portable. It does
+not change previously downloaded ZIPs, uploaded bucket objects, existing ORM
+stacks or OCI resources, and it does not certify service availability.
+
+
+### Discover realm fields and policies in Cloud Shell
+
+In the realm editor, select **Download realm discovery script**. Upload the single
+`studio-realm-discovery.py` file into the target tenancy Cloud Shell and run:
+
+```bash
+python3 studio-realm-discovery.py > studio-realm-discovery.json
+```
+
+The generic script preserves Cloud Shell authentication and the active CLI profile.
+It reads the tenancy from `OCI_CLI_TENANCY` or the active `OCI_CLI_CONFIG_FILE`
+section, the region from `OCI_CLI_REGION` or that profile, and derives the realm
+from the tenancy OCID. Optional `--tenancy-ocid`, `--region` and `--profile` overrides
+remain available. No Studio-selected target realm or region is embedded.
+
+The script reads both policy selections with one paginated Cloud Guard policy-list
+operation, then calls `oci iam region list --all` for offered region identifiers
+and keys. Offered regions do not prove tenancy subscription or service availability.
+The active region is listed first when present. If region listing is unavailable,
+the report falls back to an explicitly marked active-region entry when its key is
+known, or marks regions for manual entry.
+
+API domain and active-region metadata are obtained where available from the local
+Python OCI SDK, `~/.oci/regions-config.json`, and `OCI_REGION_METADATA`, checking
+that the metadata's realm matches the tenancy. No instance metadata service lookup
+is enabled. Known Studio realm catalog values can supply reference names, console
+URLs, service principals and usage-report tenancy IDs. These fields are marked as
+reference data requiring operator confirmation, not live discoveries. Unknown
+fields remain null and are listed for manual completion. The console URL and
+service principals are never constructed from the API domain; the customer tenancy
+is never substituted for the usage-report tenancy. Enabled status remains a Studio
+operator choice.
+
+Download `studio-realm-discovery.json` using the Cloud Shell menu, select it in
+**Import realm discovery report** in Studio, and review the proposed fields,
+policy lists and source descriptions. Acknowledge the review and select
+**Use reviewed report in draft**. Complete unknown fields and confirm reference
+values before saving the realm. Importing does not save automatically; enabled
+status and revision are retained, and reports for a different realm are rejected
+when editing an existing realm. Unknown report fields are not imported.
+
+For labeled text output and individual copy/paste fields instead:
+
+```bash
+python3 studio-realm-discovery.py --format text
+```
+
+The two policy sections contain newline-separated actual OCIDs, without quotes,
+commas or brackets. Shared network uses four policies; Environment uses 26,
+including the four shared policies. Copy each section into its corresponding
+Studio field. Mapping uses exact active Oracle-managed policy names from
+`shared/security-policy-mapping.json`. Missing or ambiguous policies, duplicate or
+foreign-realm OCIDs, or a failed policy-list request return a nonzero exit code
+without printing a partial report. Region-list failures produce explicit report
+warnings while retaining validated policy results.
+
+Cloud Shell provides Python 3 and a pre-authenticated OCI CLI. Its identity needs
+Security Zone policy-list and IAM region-list access. No deployed landing zone is
+required. All OCI calls are read-only. Studio does not connect to OCI, accept
+credentials or receive data automatically from Cloud Shell. Existing private data
+from removed connection/credential features is left untouched and not accessed.
+Existing server OCI configuration is not modified.
+
+References: [Cloud Shell usage](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/devcloudshellgettingstarted.htm),
+[region metadata](https://docs.oracle.com/en-us/iaas/Content/API/Concepts/sdk_adding_new_region_endpoints.htm),
+[listing regions](https://docs.oracle.com/en-us/iaas/tools/oci-cli/latest/oci_cli_docs/cmdref/iam/region/list.html).
+
+To reset an existing administrator password locally, run `npm run admin:reset`
+from the Studio server directory, using the same `STUDIO_DATA_DIR` as the server.
+Enter the username and a new password twice; password input is hidden. The reset
+revokes all sessions for that administrator and preserves realms and other accounts.
+There is no unauthenticated web password-reset endpoint.

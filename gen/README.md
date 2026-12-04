@@ -285,3 +285,15 @@ base + {
 - [Jsonnet Official Documentation](https://jsonnet.org/)
 - [Language Reference](https://jsonnet.org/ref/language.html)
 - [Standard Library](https://jsonnet.org/ref/stdlib.html)
+
+### OC41 and administrated realms
+
+OC41 (Du Alloy) is supported using the verified metadata in `gen/realm-defaults.json`.
+Custom realms may supply a validated `realm_profile` exported by Studio. Reporting
+tenancy access is omitted when unverified. The latest OKE runtime remains pinned
+to Orchestrator v2.4.1; environment Security Zones retain their separate add-on stack.
+
+Use `identity_domain: { mode: 'existing_default', id: '<domain OCID>' }` to reuse
+the existing Default domain. Omit this field to retain `identity_domains.common`
+creation and configurable naming. Existing mode does not adopt existing groups
+or migrate state. Verify live domain ownership, group conflicts and permissions.

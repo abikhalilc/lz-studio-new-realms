@@ -1,5 +1,6 @@
 // function(profile) -> one Recipe 02 and zone for an existing environment compartment.
 function(profile, landing_zone_config={})
+  local realm_profiles = import '../../lib/realm_profile.libsonnet';
   local constants = import '../../constants.libsonnet';
   local cost_tags = import '../../lib/cost_tags.libsonnet';
   local non_empty(value) = std.type(value) == 'string' && std.length(std.stripChars(value, ' \t\r\n')) > 0;
@@ -20,7 +21,8 @@ function(profile, landing_zone_config={})
   local realm = if std.objectHas(profile, 'realm') then profile.realm else 'oc1';
   assert !std.objectHas(profile, 'recipe_scope') :
          'Security Zones environment profiles do not accept recipe_scope';
-  assert std.type(realm) == 'string' && std.objectHas(constants, realm) :
+  local override = realm_profiles.normalize(std.get(landing_zone_config, 'realm_profile', null), realm);
+  assert std.type(realm) == 'string' && (std.objectHas(constants, realm) || override != null) :
          'Security Zones profile.realm must be supported by gen/constants.libsonnet';
   assert std.objectHas(profile, 'environment_name') && non_empty(profile.environment_name) :
          'Security Zones environment profiles require environment_name';
@@ -40,7 +42,7 @@ function(profile, landing_zone_config={})
           description: 'Recipe %s CIS Level %s' % [recipe_segments[0], profile.cis_level],
           compartment_id: profile.recipe_compartment_id,
           cis_level: std.toString(profile.cis_level),
-          security_policies_ocids: constants[realm].security_zone_policy_ocids.environment,
+          security_policies_ocids: (if override != null then realm_profiles.constants(override) else constants[realm]).security_zone_policy_ocids.environment,
         } + tags,
       },
       security_zones: {
