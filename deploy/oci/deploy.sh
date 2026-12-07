@@ -80,7 +80,7 @@ echo '$COMMIT' > .commit.new"
 
 echo "→ $NAME: building (a few minutes on a small server)"
 $SSH "$HOST" "cd $DEST/deploy/oci && docker compose build > /tmp/lz-studio-build.log 2>&1 || { tail -25 /tmp/lz-studio-build.log; exit 1; }
-docker compose up -d --remove-orphans 2>&1 | tail -3; mv ../../.commit.new ../../.commit; docker image prune -f >/dev/null" \
+docker compose up -d --remove-orphans 2>&1 | tail -3; docker compose restart proxy >/dev/null 2>&1; mv ../../.commit.new ../../.commit; docker image prune -f >/dev/null" \
   || die "$NAME: the build failed (see above)"
 
 for _ in $(seq 1 30); do

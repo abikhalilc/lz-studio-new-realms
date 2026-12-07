@@ -2,6 +2,8 @@
 # The gateway forwards /lzstudio/* and /api/* to port 8081; Caddy hands them to
 # the Studio server with the gateway's hostname as Host, because the gateway
 # sends the backend's address and Studio only accepts same-origin admin writes.
+# The gateway drops X-CSRF-Token, so its /api route must rename it to
+# X-Studio-Csrf (request header transformation); Caddy renames it back.
 # PUBLIC_HOST (the gateway hostname) is set in .env next to this file.
 name: lz-studio
 services:

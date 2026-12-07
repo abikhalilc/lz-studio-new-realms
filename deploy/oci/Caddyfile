@@ -8,5 +8,9 @@
 	reverse_proxy studio:8787 {
 		# The browser's origin is https://PUBLIC_HOST; Studio compares it with Host.
 		header_up Host {$PUBLIC_HOST}
+		# The OCI API Gateway drops X-CSRF-Token; its /api route renames it to
+		# X-Studio-Csrf, and it gets its own name back here.
+		header_up X-CSRF-Token {http.request.header.X-Studio-Csrf}
+		header_up -X-Studio-Csrf
 	}
 }
