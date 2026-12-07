@@ -21,7 +21,9 @@ RUN npm run build -- --base "$BASE_PATH"
 FROM node:24-bookworm-slim
 ARG COMMIT=unknown
 LABEL org.opencontainers.image.revision=$COMMIT
-WORKDIR /app
+# Same layout as the repository: the server reads ../../gen/realm-defaults.json.
+WORKDIR /repo/addons/oci-landingzone-studio
+COPY gen/realm-defaults.json /repo/gen/realm-defaults.json
 COPY --from=build /src/addons/oci-landingzone-studio/dist dist
 COPY addons/oci-landingzone-studio/server server
 COPY addons/oci-landingzone-studio/shared shared
