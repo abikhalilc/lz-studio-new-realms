@@ -1,0 +1,3 @@
+# name   user@private-ip      ssh-key (absolute path)        bastion-OCID           gateway-hostname
+dev      ubuntu@10.0.0.x      /path/to/dev.key               ocid1.bastion.oc1...   xxxx.apigateway.<region>.oci.customer-oci.com
+prod     ubuntu@10.0.0.y      /path/to/prod.key              ocid1.bastion.oc1...   yyyy.apigateway.<region>.oci.customer-oci.com

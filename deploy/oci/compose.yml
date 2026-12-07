@@ -1,0 +1,29 @@
+# Studio behind an OCI API Gateway on a private server.
+# The gateway forwards /lzstudio/* and /api/* to port 8081; Caddy hands them to
+# the Studio server with the gateway's hostname as Host, because the gateway
+# sends the backend's address and Studio only accepts same-origin admin writes.
+# PUBLIC_HOST (the gateway hostname) is set in .env next to this file.
+name: lz-studio
+services:
+  studio:
+    build:
+      context: ../..
+      dockerfile: deploy/oci/Dockerfile
+      args:
+        BASE_PATH: ${BASE_PATH:-/lzstudio/}
+        COMMIT: ${COMMIT:-unknown}
+    image: lz-studio:latest
+    volumes: ["studio-data:/data"]
+    restart: unless-stopped
+
+  proxy:
+    image: caddy:2-alpine
+    ports: ["8081:8081"]
+    volumes: ["./Caddyfile:/etc/caddy/Caddyfile:ro"]
+    environment:
+      PUBLIC_HOST: ${PUBLIC_HOST:?set PUBLIC_HOST in deploy/oci/.env to the gateway hostname}
+    depends_on: [studio]
+    restart: unless-stopped
+
+volumes:
+  studio-data:

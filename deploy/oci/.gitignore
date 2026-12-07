@@ -1,0 +1,4 @@
+# Server addresses, keys and bastion OCIDs stay out of this public repository.
+targets
+.env
+.ssh-*.conf
